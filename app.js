@@ -2,6 +2,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, collection, doc, getDoc, setDoc, deleteDoc, onSnapshot, query, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
+import { MOEDS, EXAMS, EXAM_YEARS, examMoeds, examQuestions, refLabel } from "./catalog.js";
 
 // ---------- small helpers ----------
 const $ = (s, r = document) => r.querySelector(s);
@@ -44,40 +45,6 @@ const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 
 // ---------- question types ----------
 // A discussion's `ref` says which question it is about: {type, ...the fields of that type}.
-const MOEDS = ["א", "ב", "ג"];
-// The course's past exams, from the exam files in the Macro2027 repo: for each year and moed, its questions in order.
-// A number n means questions numbered 1..n; a list gives each question's title where the exam numbers them differently.
-// To add a new exam, add a line here (e.g. 2027: { "א": 7 }).
-const EXAMS = {
-  2026: { "א": 7, "ב": 7, "ג": 7 },
-  2025: { "א": 7, "ב": 7 },
-  2024: { "א": 7, "ב": 7 },
-  2023: {
-    "א": ["חלק ריאלי · שאלה 1", "חלק ריאלי · שאלה 2", "חלק ריאלי · שאלה 3", "חלק ריאלי · שאלה 4", "חלק ריאלי · שאלה 5",
-          "חלק מוניטרי · שאלה 1 (פיליפס)", "חלק מוניטרי · שאלה 2 (טיילור)", "חלק מוניטרי · שאלה 3", "חלק מוניטרי · שאלה 4"],
-    "ב": ["חלק ריאלי · שאלה 1", "חלק ריאלי · שאלה 2", "חלק ריאלי · שאלה 3", "חלק ריאלי · שאלה 4", "חלק ריאלי · שאלה 5", "חלק ריאלי · שאלה 6",
-          "חלק מוניטרי · שאלה 1 (פיליפס)", "חלק מוניטרי · שאלה 2 (טיילור)", "חלק מוניטרי · שאלה 3", "חלק מוניטרי · שאלה 4"],
-  },
-  2022: {
-    "א": ["שאלה 1", "שאלה 2 · אמריקאיות", "הביקוש לכסף והבנק המרכזי", "מטבעות וירטואליים והיצע הכסף", "עקומת פיליפס", "מודל NKM"],
-    "ב": ["שאלה 1", "שאלה 2 · אמריקאיות", "כסף והבנק המרכזי", "עקומת פיליפס", "מודל NKM"],
-  },
-  2021: {
-    "א": ["שאלה 1", "שאלות אמריקאיות", "כסף והבנק המרכזי", "עקומת פיליפס", "מודל NKM"],
-    "ב": ["שאלה 1", "שאלות אמריקאיות", "כסף והבנק המרכזי", "עקומת פיליפס", "מודל NKM"],
-  },
-  2020: { "א": 6, "ב": 6 },
-  2019: { "א": 6, "ב": 6 },
-  2018: { "א": 6, "ב": 5 },
-};
-const EXAM_YEARS = Object.keys(EXAMS).map(Number).sort((a, b) => b - a);
-const examMoeds = year => EXAMS[year] ? MOEDS.filter(m => m in EXAMS[year]) : [];
-function examQuestions(year, moed) {
-  const e = EXAMS[year] && EXAMS[year][moed];
-  if (e == null) return null;
-  return typeof e === "number" ? range(1, e).map(n => "שאלה " + n) : e;
-}
-const qLabel = (year, moed, q) => { const qs = examQuestions(year, moed); return (qs && qs[q - 1]) || "שאלה " + q; };
 // clears exam choices that the chosen year or moed doesn't have
 function fitExamPick(p) {
   if (p.type !== "exam") return;
@@ -124,13 +91,6 @@ function toRef(p) {
   return r;
 }
 const refOf = x => toRef(x && x.ref);
-function refLabel(r) {
-  if (!r) return "";
-  if (r.type === "exam") return `מבחן ${r.year} · מועד ${r.moed}׳ · ${qLabel(r.year, r.moed, r.q)}`;
-  if (r.type === "lc") return `מרכז למידה ${r.num} · שאלה ${r.q}`;
-  if (r.type === "ex") return `תרגיל ${r.num} · שאלה ${r.q}`;
-  return "שאלה כללית";
-}
 const sameRef = (a, b) => !!a && !!b && a.type === b.type && a.type !== "general" && TYPES[a.type].fields.every(f => a[f] === b[f]);
 const discussionsOn = r => S.discussions.filter(d => sameRef(refOf(d), r));
 const emptyPick = () => ({ type: "", year: "", moed: "", num: "", q: "" });
@@ -830,12 +790,20 @@ async function publishDiscussion(v) {
   try {
     await setDoc(doc(S.db, "discussions", id), { ref: v.ref, subject: v.subject, body: v.body, images: readyIds(S.compose.atts), ...author(), createdAt: Date.now() });
   } catch (e) { closeDupe(); showErr("c", writeErr(e)); return; }
+  notifyStaff(id);
   const draftId = S.compose.draftId;
   resetCompose();
   closeDupe();
   if (draftId) deleteDraft(draftId);
   go("thread", id);
   toast("הדיון פורסם");
+}
+// asks the site's server to email the course mailbox about the new discussion; the server checks it and sends at most one email per discussion
+async function notifyStaff(id) {
+  try {
+    const token = await S.auth.currentUser.getIdToken();
+    await fetch("/api/notify", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: JSON.stringify({ id }) });
+  } catch {}
 }
 async function draftAndGo(targetId) {
   const v = S.dupe.values;

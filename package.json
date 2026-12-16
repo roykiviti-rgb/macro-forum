@@ -1,0 +1,9 @@
+{
+  "name": "macro-forum",
+  "private": true,
+  "type": "module",
+  "description": "The static forum site needs no build. This file is only for api/notify.js (the email to the course mailbox).",
+  "dependencies": {
+    "nodemailer": "^10.6.7"
+  }
+}

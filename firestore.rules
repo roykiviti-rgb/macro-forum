@@ -51,6 +51,16 @@ service cloud.firestore {
       allow read, write: if signedIn() && request.auth.uid == uid;
     }
 
+    // One mark per discussion whose email to the course mailbox was sent (api/notify.js writes it with the
+    // author's own sign-in). Only the discussion's author may create it, only once, and nobody can read or change it,
+    // so each discussion sends at most one email.
+    match /notified/{id} {
+      allow create: if signedIn() && request.resource.data.keys().hasOnly(['at'])
+        && exists(/databases/$(database)/documents/discussions/$(id))
+        && get(/databases/$(database)/documents/discussions/$(id)).data.authorId == request.auth.uid;
+      allow read, update, delete: if false;
+    }
+
     // Admins (course staff) are added by hand in the console. Everyone signed in may read the list,
     // so the site can show a "course staff" tag next to their names.
     match /admins/{uid} {
