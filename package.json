@@ -1,0 +1,6 @@
+{
+  "name": "macro-forum",
+  "private": true,
+  "type": "module",
+  "description": "The forum is a static site with no build. This file only marks api/notify.js (the email to the course mailbox) as an ES module."
+}
