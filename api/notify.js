@@ -6,10 +6,10 @@
 //      and only once, so each discussion sends at most one email, and only its author can trigger it.
 //   2. It reads discussions/{id} (an invalid token can't), and builds the email from what is stored there,
 //      never from what the browser sent.
-// Settings (Vercel → Project → Settings → Environment Variables), see the README:
-//   GMAIL_USER, GMAIL_APP_PASSWORD (required), NOTIFY_TO, SITE_URL (optional).
+// The email goes out through Resend (resend.com). Settings (Vercel → Project → Settings → Environment Variables), see the README:
+//   RESEND_API_KEY (required), NOTIFY_TO, SITE_URL (optional).
+// On Resend's free plan without a domain of your own, mail can go only to the address the Resend account was opened with.
 
-import nodemailer from "nodemailer";
 import { firebaseConfig } from "../firebase-config.js";
 import { MOEDS, refLabel } from "../catalog.js";
 
@@ -79,8 +79,8 @@ ${imgLine ? `<p style="color:#666">${esc(imgLine)}</p>` : ""}
 
 export default async function handler(req, res) {
   if (req.method !== "POST") { res.setHeader("Allow", "POST"); return res.status(405).json({ error: "method" }); }
-  const user = process.env.GMAIL_USER, pass = process.env.GMAIL_APP_PASSWORD;
-  if (!user || !pass) return res.status(503).json({ error: "not configured" });
+  const key = process.env.RESEND_API_KEY;
+  if (!key) return res.status(503).json({ error: "not configured" });
 
   let body = req.body;
   if (typeof body === "string") { try { body = JSON.parse(body); } catch { body = null; } }
@@ -102,9 +102,15 @@ export default async function handler(req, res) {
 
   // 3. send
   const mail = buildEmail(id, d);
+  const to = (process.env.NOTIFY_TO || "macroatutors@gmail.com").split(",").map(s => s.trim()).filter(Boolean);
+  const from = process.env.NOTIFY_FROM || "פורום שאלות מאקרו <onboarding@resend.dev>";
   try {
-    const t = nodemailer.createTransport({ service: "gmail", auth: { user, pass } });
-    await t.sendMail({ from: { name: "פורום שאלות מאקרו", address: user }, to: process.env.NOTIFY_TO || user, ...mail });
+    const r = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+      body: JSON.stringify({ from, to, ...mail }),
+    });
+    if (!r.ok) throw new Error(r.status + " " + (await r.text()).slice(0, 300));
   } catch (e) {
     console.error("notify: sending failed", id, e && e.message);
     return res.status(502).json({ sent: false });
