@@ -556,21 +556,29 @@ document.addEventListener("keydown", e => {
 const REDIRECT_KEY = "forum-login-redirect"; // set while the whole page is away at Google
 function loginFailed(code) {
   if (code === "auth/cancelled-popup-request") return;
-  toast(code === "auth/unauthorized-domain" ? "הדומיין של האתר עוד לא אושר ב-Firebase. ראו את ה-README."
+  const why = code === "auth/unauthorized-domain" ? "הדומיין של האתר עוד לא אושר ב-Firebase. ראו את ה-README."
     : code === "auth/popup-closed-by-user" ? "חלון ההתחברות נסגר לפני שההתחברות הסתיימה. נסו שוב, ואם זה חוזר, פתחו את הפורום בדפדפן אחר."
     : code === "auth/network-request-failed" ? "אין חיבור ל-Google. בדקו את האינטרנט ונסו שוב."
-    : "ההתחברות נכשלה. נסו שוב, או פתחו את הפורום בדפדפן אחר.", 9000);
+    : "ההתחברות נכשלה. נסו שוב, או פתחו את הפורום בדפדפן אחר.";
+  toast(`${why} (${String(code || "unknown").replace(/^auth\//, "")})`, 12000);
 }
+// some ad blockers remove window.open, or make touching it throw
+function canOpenWindow() { try { return typeof window.open === "function"; } catch { return false; } }
 async function login() {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
-  try { await signInWithPopup(S.auth, provider); }
-  catch (e) {
-    const code = e && e.code;
-    if (code !== "auth/popup-blocked" && code !== "auth/operation-not-supported-in-this-environment") { loginFailed(code); return; }
-    try { sessionStorage.setItem(REDIRECT_KEY, "1"); } catch { /* storage is off */ }
-    try { await signInWithRedirect(S.auth, provider); } catch (e2) { loginFailed(e2 && e2.code); }
+  if (canOpenWindow()) {
+    try { await signInWithPopup(S.auth, provider); return; }
+    catch (e) {
+      const code = e && e.code;
+      // an error without an auth/ code comes from the browser or an extension, not from Firebase: the popup never worked
+      const noPopup = !/^auth\//.test(code || "") || code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment";
+      if (!noPopup) { loginFailed(code); return; }
+    }
   }
+  // no popup: the whole page goes to Google and comes back to finishRedirect()
+  try { sessionStorage.setItem(REDIRECT_KEY, "1"); } catch { /* storage is off */ }
+  try { await signInWithRedirect(S.auth, provider); } catch (e) { loginFailed((e && e.code) || "redirect-not-started"); }
 }
 // back from a full-page sign-in: say so when it did not go through, instead of silently showing the sign-in screen again
 async function finishRedirect() {
@@ -578,8 +586,8 @@ async function finishRedirect() {
   try { pending = sessionStorage.getItem(REDIRECT_KEY) === "1"; sessionStorage.removeItem(REDIRECT_KEY); } catch { /* storage is off */ }
   try {
     const res = await getRedirectResult(S.auth);
-    if (pending && !res && !S.auth.currentUser) loginFailed();
-  } catch (e) { loginFailed(e && e.code); }
+    if (pending && !res && !S.auth.currentUser) loginFailed("redirect-no-result");
+  } catch (e) { loginFailed((e && e.code) || "redirect-error"); }
 }
 function stopListeners() { for (const u of unsubs) u(); unsubs = []; }
 async function onUser(user) {
