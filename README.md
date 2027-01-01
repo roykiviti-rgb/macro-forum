@@ -46,6 +46,7 @@
 Google מאפשר להתחבר רק מכתובות מאושרות.
 1. **Authentication → Settings → Authorized domains → Add domain**.
 2. מוסיפים את הכתובת מ-Vercel, בלי `https://` (למשל `macro-forum.vercel.app`).
+3. ב-Google Cloud Console → **APIs & Services → Credentials**, פותחים את ה-OAuth client בשם **Web client (auto created by Google Service)**, ומוסיפים תחת **Authorized redirect URIs** את `https://macro-forum.vercel.app/__/auth/handler`. בלי זה ההתחברות באתר החי לא תעבוד. הסיבה: האתר מעביר את ההתחברות דרך הכתובת שלו (`vercel.json`), כי דפדפנים שחוסמים אחסון צד שלישי מאבדים אחרת את ההתחברות.
 
 ### 6. הרשאת מנהל (מחיקת הודעות של אחרים)
 1. נכנסים לאתר ומתחברים פעם אחת.
