@@ -544,7 +544,7 @@ function openOverlay(id) { const o = $("#" + id); if (o.hidden) { lastFocus = do
 function closeOverlay(id) { const o = $("#" + id); if (!o.hidden) { o.hidden = true; if (lastFocus && lastFocus.isConnected) lastFocus.focus(); } }
 function openLightbox(src) { $("#lb-img").src = src; openOverlay("lightbox"); $("#lb-close").focus(); }
 let toastT = 0;
-function toast(msg) { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 4200); }
+function toast(msg, ms = 4200) { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, ms); }
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
   if (!$("#lightbox").hidden) closeOverlay("lightbox");
@@ -557,9 +557,9 @@ const REDIRECT_KEY = "forum-login-redirect"; // set while the whole page is away
 function loginFailed(code) {
   if (code === "auth/cancelled-popup-request") return;
   toast(code === "auth/unauthorized-domain" ? "הדומיין של האתר עוד לא אושר ב-Firebase. ראו את ה-README."
-    : code === "auth/popup-closed-by-user" ? "חלון ההתחברות נסגר לפני שההתחברות הסתיימה. נסו שוב."
+    : code === "auth/popup-closed-by-user" ? "חלון ההתחברות נסגר לפני שההתחברות הסתיימה. נסו שוב, ואם זה חוזר, פתחו את הפורום בדפדפן אחר."
     : code === "auth/network-request-failed" ? "אין חיבור ל-Google. בדקו את האינטרנט ונסו שוב."
-    : "ההתחברות נכשלה. נסו שוב, או פתחו את הפורום בדפדפן אחר.");
+    : "ההתחברות נכשלה. נסו שוב, או פתחו את הפורום בדפדפן אחר.", 9000);
 }
 async function login() {
   const provider = new GoogleAuthProvider();
