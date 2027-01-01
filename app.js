@@ -1,5 +1,5 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getAuth, getRedirectResult, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, collection, doc, getDoc, setDoc, deleteDoc, onSnapshot, query, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 import { MOEDS, EXAMS, EXAM_YEARS, examMoeds, examQuestions, refLabel } from "./catalog.js";
@@ -544,7 +544,7 @@ function openOverlay(id) { const o = $("#" + id); if (o.hidden) { lastFocus = do
 function closeOverlay(id) { const o = $("#" + id); if (!o.hidden) { o.hidden = true; if (lastFocus && lastFocus.isConnected) lastFocus.focus(); } }
 function openLightbox(src) { $("#lb-img").src = src; openOverlay("lightbox"); $("#lb-close").focus(); }
 let toastT = 0;
-function toast(msg) { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 4200); }
+function toast(msg, ms = 4200) { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, ms); }
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
   if (!$("#lightbox").hidden) closeOverlay("lightbox");
@@ -553,15 +553,33 @@ document.addEventListener("keydown", e => {
 });
 
 // ---------- auth ----------
+const REDIRECT_KEY = "forum-login-redirect"; // set while the whole page is away at Google
+function loginFailed(code) {
+  if (code === "auth/cancelled-popup-request") return;
+  toast(code === "auth/unauthorized-domain" ? "הדומיין של האתר עוד לא אושר ב-Firebase. ראו את ה-README."
+    : code === "auth/popup-closed-by-user" ? "חלון ההתחברות נסגר לפני שההתחברות הסתיימה. נסו שוב, ואם זה חוזר, פתחו את הפורום בדפדפן אחר."
+    : code === "auth/network-request-failed" ? "אין חיבור ל-Google. בדקו את האינטרנט ונסו שוב."
+    : "ההתחברות נכשלה. נסו שוב, או פתחו את הפורום בדפדפן אחר.", 9000);
+}
 async function login() {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
   try { await signInWithPopup(S.auth, provider); }
   catch (e) {
     const code = e && e.code;
-    if (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment") await signInWithRedirect(S.auth, provider);
-    else if (code !== "auth/popup-closed-by-user" && code !== "auth/cancelled-popup-request") toast(code === "auth/unauthorized-domain" ? "הדומיין של האתר עוד לא אושר ב-Firebase. ראו את ה-README." : "ההתחברות נכשלה. נסו שוב.");
+    if (code !== "auth/popup-blocked" && code !== "auth/operation-not-supported-in-this-environment") { loginFailed(code); return; }
+    try { sessionStorage.setItem(REDIRECT_KEY, "1"); } catch { /* storage is off */ }
+    try { await signInWithRedirect(S.auth, provider); } catch (e2) { loginFailed(e2 && e2.code); }
   }
+}
+// back from a full-page sign-in: say so when it did not go through, instead of silently showing the sign-in screen again
+async function finishRedirect() {
+  let pending = false;
+  try { pending = sessionStorage.getItem(REDIRECT_KEY) === "1"; sessionStorage.removeItem(REDIRECT_KEY); } catch { /* storage is off */ }
+  try {
+    const res = await getRedirectResult(S.auth);
+    if (pending && !res && !S.auth.currentUser) loginFailed();
+  } catch (e) { loginFailed(e && e.code); }
 }
 function stopListeners() { for (const u of unsubs) u(); unsubs = []; }
 async function onUser(user) {
@@ -907,5 +925,6 @@ function boot() {
   S.auth = getAuth(app);
   S.db = getFirestore(app);
   onAuthStateChanged(S.auth, onUser);
+  finishRedirect();
 }
 boot();
